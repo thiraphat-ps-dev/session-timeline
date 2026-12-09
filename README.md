@@ -8,6 +8,7 @@ Drop a Claude Code transcript and see where the session spent its time: the mode
 
 - **Timeline** — one lane per activity (Model, Read, Edit, Shell, Web, Agents, Other) with every tool call as a bar, your prompts as dots on the top lane, and waits shaded. Hover a bar for the tool, what it was called with, how long it took and whether it failed.
 - **Collapsed waits** — a pause longer than two minutes is squeezed to a fixed width and labelled with its length, so an overnight gap does not flatten the rest. Turn it off to see true proportions. Zoom up to 16× and scroll sideways for dense sessions.
+- **Conversation** — every prompt you sent, with how long it took, how many tool calls it set off and a bar of where that time went. Click one to outline it on the timeline; the prompt dots on the timeline are numbered to match.
 - **Totals** — session length, active time, time waiting for you, prompts, tool calls and failures, output tokens.
 - **Tables** — time by activity, the tools that took the most time, and the longest individual calls. Everything in the chart is also in a table.
 

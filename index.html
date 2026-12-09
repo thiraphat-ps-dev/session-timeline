@@ -97,6 +97,7 @@
   svg { display: block; }
   svg text { font: 11px var(--sans); fill: var(--text-secondary); }
   .mark { cursor: default; }
+  .hit { cursor: pointer; }
   .mark:hover, .mark.hot { filter: brightness(1.18); stroke: var(--text-primary); stroke-width: 1; }
   #tip {
     position: fixed; z-index: 10; pointer-events: none; max-width: 340px;
@@ -119,7 +120,27 @@
   td .bar { height: 6px; border-radius: 3px; margin-top: 5px; min-width: 2px; }
   td.clip { max-width: 0; width: 60%; }
   td.clip div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font: 12px var(--mono); }
-  @media (max-width: 600px) { .chart { grid-template-columns: 70px minmax(0, 1fr); } }
+  .muted { color: var(--text-secondary); }
+  .hint { color: var(--text-secondary); font-size: 13px; }
+  #turns td { padding-top: 8px; padding-bottom: 8px; }
+  #turns tr.turn { cursor: pointer; }
+  #turns tr.turn:hover td, #turns tr.turn.on td { background: var(--idle); }
+  #turns td:first-child { padding-left: 6px; border-radius: 6px 0 0 6px; }
+  #turns td:last-child { border-radius: 0 6px 6px 0; padding-right: 6px; }
+  .turnNo { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
+  .ask { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .mix { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--grid); min-width: 60px; }
+  .mix i { display: block; height: 100%; }
+  .mixcell { width: 22%; min-width: 90px; }
+  td.mixcell { padding-top: 14px; }
+  .more { margin-top: 10px; }
+  /* opened from the Claude Code plugin: the transcript is built in */
+  .embedded .lede, .embedded .note, .embedded .drop > p { display: none; }
+  .embedded .drop { padding: 10px 14px; border-style: solid; text-align: left; }
+  .embedded .drop .row { justify-content: flex-start; }
+  .embedded #status { margin: 0; }
+  .embedded .drop { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+  @media (max-width: 600px) { .chart { grid-template-columns: 70px minmax(0, 1fr); } .mixcell { display: none; } }
 </style>
 </head>
 <body>
@@ -156,6 +177,12 @@
         <div class="lanes" id="lanes"></div>
         <div class="scroll" id="scroll"><svg id="svg" role="img" aria-label="Timeline of the session by activity. The tables below list the same data."></svg></div>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="row controls"><h2 style="margin:0">Conversation</h2><span class="hint">Each prompt you sent and what it set off. Click one to find it on the timeline.</span></div>
+      <table id="turns"></table>
+      <button type="button" class="more" id="moreTurns" hidden></button>
     </div>
 
     <div class="two">
@@ -226,6 +253,8 @@
   function ingest(st, o) {
     if (!o || typeof o !== 'object') return;
     if (o.type === 'ai-title' && typeof o.aiTitle === 'string') { st.title = o.aiTitle; return; }
+    // a title the user (or the app) gave the session wins over the generated one; the last one is current
+    if (o.type === 'custom-title' && typeof o.customTitle === 'string' && o.customTitle.trim()) { st.customTitle = o.customTitle.trim(); return; }
     if (o.type !== 'user' && o.type !== 'assistant') return;
     const t = Date.parse(o.timestamp);
     if (!Number.isFinite(t)) return;
@@ -268,7 +297,7 @@
       if (!s) return;
       st.lines++;
       // most lines are bookkeeping; only parse the ones that can matter
-      if (!s.includes('"type":"user"') && !s.includes('"type":"assistant"') && !s.includes('"type":"ai-title"')) return;
+      if (!s.includes('"type":"user"') && !s.includes('"type":"assistant"') && !s.includes('"type":"ai-title"') && !s.includes('"type":"custom-title"')) return;
       try { ingest(st, JSON.parse(s)); } catch (e) { st.bad++; }
     };
     for (;;) {
@@ -337,8 +366,21 @@
       tools.set(s.name, r);
     }
     const idleMs = total(idleU);
+
+    // turns: from each prompt to the last message before the next one
+    const turns = st.prompts.map((p, i) => {
+      const next = st.prompts[i + 1] ? st.prompts[i + 1].t : Infinity;
+      let end = p.t;
+      for (const e of ev) { if (e.t >= next) break; if (e.t > end) end = e.t; }
+      const mine = spans.filter((sp) => sp.t0 >= p.t && sp.t0 < next);
+      const ms = {};
+      for (const c of CATS) if (c.id !== 'model') ms[c.id] = total(union(mine.filter((sp) => sp.cat === c.id)));
+      ms.model = Math.max(0, (end - p.t) - total(union(mine)));
+      return { i, t0: p.t, t1: end, text: p.text, calls: mine.length, errors: mine.filter((sp) => sp.error).length, ms };
+    });
+    const firstAsk = st.prompts[0] ? short(st.prompts[0].text, 90) : '';
     return {
-      name: st.title || name, file: name, t0, t1, marks, spans, idleU, prompts: st.prompts, byCat,
+      name: st.customTitle || st.title || firstAsk || name, file: name, turns, t0, t1, marks, spans, idleU, prompts: st.prompts, byCat,
       tools: [...tools.values()].sort((a, b) => b.ms - a.ms),
       wall: t1 - t0, idleMs, active: t1 - t0 - idleMs,
       tokens: [...st.tokens.values()].reduce((a, b) => a + b, 0),
@@ -368,6 +410,21 @@
     return { X, parts, pxPerMs };
   }
 
+  // mcp__claude-in-chrome__browser_batch -> browser_batch, from "claude-in-chrome"
+  function toolName(name) {
+    const m = /^mcp__(.+?)__(.+)$/.exec(name);
+    if (!m) return { tool: name, from: '' };
+    const from = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(m[1]) ? 'connector' : m[1].replace(/_/g, ' ');
+    return { tool: m[2], from };
+  }
+  const toolNode = (name, max) => {
+    const { tool, from } = toolName(name);
+    const f = document.createDocumentFragment();
+    f.append(short(tool, max || 40));
+    if (from) f.append(h('span', 'muted', ' · ' + from));
+    return f;
+  };
+
   // ---------- rendering ----------
   const el = (tag, attrs, text) => {
     const n = document.createElementNS(NS, tag);
@@ -395,6 +452,7 @@
     const width = Math.max(320, $('scroll').clientWidth) * Number($('zoom').value);
     const inner = width - 2 * PAD_X; // room for the first and last prompt dots
     const { X, parts, pxPerMs } = scale(s, inner, $('collapse').checked);
+    s.X = (t) => X(t) + PAD_X;
     const root = $('svg');
     root.textContent = '';
     root.setAttribute('width', width);
@@ -440,8 +498,15 @@
       svg.appendChild(el('rect', { class: 'mark', 'data-i': i, x: x0, y, width: w, height: BAR_H, rx: Math.min(3, w / 2), fill: `var(--s-${m.cat})` }));
       if (m.error) svg.appendChild(el('circle', { cx: x0 + Math.min(w, 6) / 2, cy: y - 3, r: 2.5, fill: 'var(--critical)', 'pointer-events': 'none' }));
     });
+    if (s.focus != null && s.turns[s.focus]) {
+      const t = s.turns[s.focus], x0 = X(t.t0) - 3, x1 = Math.max(X(t.t1) + 3, x0 + 8);
+      svg.appendChild(el('rect', { x: x0, y: 1, width: x1 - x0, height: plotH - 2, rx: 4, fill: 'none', stroke: 'var(--text-primary)', 'stroke-width': 1.5, 'pointer-events': 'none' }));
+    }
+    let lastNo = -1e9;
     s.prompts.forEach((p, i) => {
       const x = X(p.t);
+      const next = s.prompts[i + 1] ? X(s.prompts[i + 1].t) : inner + PAD_X + 40;
+      if (x - lastNo > 6 && next - x >= 22) { svg.appendChild(el('text', { x: x + 8, y: LANE_H / 2 + 4, 'pointer-events': 'none' }, String(i + 1))); lastNo = x + 8 + String(i + 1).length * 7; }
       svg.appendChild(el('line', { x1: x, x2: x, y1: LANE_H / 2, y2: plotH, stroke: 'var(--text-secondary)', 'stroke-dasharray': '2 3', 'pointer-events': 'none' }));
       svg.appendChild(el('circle', { cx: x, cy: LANE_H / 2, r: 4.5, fill: 'var(--text-primary)', stroke: 'var(--surface-1)', 'stroke-width': 2, 'pointer-events': 'none' }));
       svg.appendChild(el('circle', { class: 'hit', 'data-p': i, cx: x, cy: LANE_H / 2, r: 12, fill: 'transparent' }));
@@ -473,6 +538,51 @@
     return f;
   };
 
+  const TURNS_SHOWN = 12;
+  function renderTurns(all) {
+    const s = session, table = $('turns');
+    table.textContent = '';
+    table.appendChild(row(['#', 'You asked', { text: 'Where the time went', cls: 'mixcell' }, { text: 'Took', cls: 'n' }, { text: 'Tools', cls: 'n' }], 'th'));
+    const list = all ? s.turns : s.turns.slice(0, TURNS_SHOWN);
+    for (const t of list) {
+      const ask = h('div', 'ask', t.text);
+      ask.title = t.text;
+      const mix = h('div', 'mix');
+      const parts = [];
+      for (const c of CATS) {
+        const ms = t.ms[c.id];
+        if (!ms) continue;
+        const seg = h('i');
+        seg.style.cssText = `background:var(--s-${c.id});flex:${ms} 0 0`;
+        mix.appendChild(seg);
+        parts.push(`${c.label} ${dur(ms)}`);
+      }
+      mix.title = parts.join(' · ');
+      const no = h('div', 'turnNo', String(t.i + 1));
+      no.appendChild(h('div', '', clock(t.t0)));
+      const tr = row([{ node: no }, { node: ask }, { node: mix, cls: 'mixcell' }, { text: dur(t.t1 - t.t0), cls: 'n' }, { text: t.calls ? num(t.calls) + (t.errors ? ` · ${t.errors} failed` : '') : '—', cls: 'n' }]);
+      tr.className = 'turn' + (s.focus === t.i ? ' on' : '');
+      tr.tabIndex = 0;
+      tr.dataset.turn = t.i;
+      table.appendChild(tr);
+    }
+    if (!s.turns.length) table.appendChild(row(['No prompts in this session.']));
+    const more = $('moreTurns');
+    more.hidden = s.turns.length <= TURNS_SHOWN;
+    more.textContent = all ? 'Show fewer' : `Show all ${s.turns.length} prompts`;
+    more.dataset.all = all ? '1' : '';
+  }
+  function focusTurn(i) {
+    const s = session;
+    s.focus = s.focus === i ? null : i;
+    drawTimeline();
+    renderTurns($('moreTurns').dataset.all === '1');
+    if (s.focus == null) return;
+    const t = s.turns[i], sc = $('scroll');
+    sc.scrollLeft = Math.max(0, s.X(t.t0) - 40);
+    sc.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   function render() {
     const s = session;
     $('title').textContent = s.name;
@@ -490,7 +600,9 @@
     );
 
     $('report').hidden = false; // must be visible before measuring the chart width
+    s.focus = null;
     drawTimeline();
+    renderTurns(false);
 
     const byCat = $('byCat');
     byCat.textContent = '';
@@ -509,7 +621,7 @@
     byTool.textContent = '';
     byTool.appendChild(row(['Tool', { text: 'Calls', cls: 'n' }, { text: 'Total', cls: 'n' }, { text: 'Avg', cls: 'n' }, { text: 'Failed', cls: 'n' }], 'th'));
     for (const t of s.tools.slice(0, 12)) {
-      byTool.appendChild(row([{ node: keyed(t.cat, short(t.name, 36)) }, { text: num(t.count), cls: 'n' }, { text: dur(t.ms), cls: 'n' }, { text: dur(t.ms / t.count), cls: 'n' }, { text: t.errors || '—', cls: 'n' }]));
+      byTool.appendChild(row([{ node: keyed(t.cat, toolNode(t.name, 30)) }, { text: num(t.count), cls: 'n' }, { text: dur(t.ms), cls: 'n' }, { text: dur(t.ms / t.count), cls: 'n' }, { text: t.errors || '—', cls: 'n' }]));
     }
     if (!s.tools.length) byTool.appendChild(row(['No tool calls in this session.']));
 
@@ -520,7 +632,7 @@
       const what = document.createElement('div');
       what.textContent = m.info || '—';
       what.title = m.info;
-      longest.appendChild(row([{ node: keyed(m.cat, short(m.name, 30)) }, { node: what, cls: 'clip' }, { text: clock(m.t0, true), cls: 'n' }, { text: dur(m.t1 - m.t0) + (m.error ? ' · failed' : ''), cls: 'n' }]));
+      longest.appendChild(row([{ node: keyed(m.cat, toolNode(m.name, 24)) }, { node: what, cls: 'clip' }, { text: clock(m.t0, true), cls: 'n' }, { text: dur(m.t1 - m.t0) + (m.error ? ' · failed' : ''), cls: 'n' }]));
     }
   }
 
@@ -535,14 +647,15 @@
       const name = h('span');
       const key = h('i', 'key');
       key.style.background = `var(--s-${m.cat})`;
-      name.append(key, m.cat === 'model' ? 'Model thinking or writing' : `${m.name} · ${LABEL[m.cat]}`);
+      const tn = toolName(m.name);
+      name.append(key, m.cat === 'model' ? 'Model thinking or writing' : `${tn.tool}${tn.from ? ' (' + tn.from + ')' : ''} · ${LABEL[m.cat]}`);
       tip.append(b, name);
       if (m.info) tip.appendChild(h('span', '', m.info));
       tip.appendChild(h('span', '', `${clock(m.t0, true)} to ${clock(m.t1, true)}`));
       if (m.error) tip.appendChild(h('span', 'fail', '✕ Failed'));
     } else if (t.dataset && t.dataset.p != null) {
       const p = session.prompts[t.dataset.p];
-      tip.append(h('b', '', 'Prompt at ' + clock(p.t, true)), h('span', '', p.text));
+      tip.append(h('b', '', `Prompt ${Number(t.dataset.p) + 1} at ${clock(p.t, true)}`), h('span', '', p.text));
     } else { tip.hidden = true; return; }
     tip.hidden = false;
     const r = tip.getBoundingClientRect();
@@ -623,8 +736,13 @@
   $('collapse').addEventListener('change', () => session && drawTimeline());
   $('zoom').addEventListener('change', () => session && drawTimeline());
   // A page written by the Claude Code plugin carries its transcript inline.
+  $('turns').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-turn]'); if (tr) focusTurn(Number(tr.dataset.turn)); });
+  $('turns').addEventListener('keydown', (e) => { const tr = e.target.closest('tr[data-turn]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); focusTurn(Number(tr.dataset.turn)); } });
+  $('moreTurns').addEventListener('click', (e) => renderTurns(e.target.dataset.all !== '1'));
+  $('svg').addEventListener('click', (e) => { const p = e.target.dataset && e.target.dataset.p; if (p != null) focusTurn(Number(p)); });
   const preload = document.getElementById('preload');
   if (preload) {
+    document.body.classList.add('embedded');
     try { const d = JSON.parse(preload.textContent); load(new File([d.text], d.name)); }
     catch (e) { setStatus('The embedded transcript could not be read.', true); }
   }
