@@ -1,6 +1,6 @@
 # Session Timeline
 
-Drop a Claude Code transcript and see where the session spent its time: the model working, each kind of tool call, and the stretches where it was waiting for you.
+Drop a Claude Code transcript and read the session back: what you asked, what Claude did about it, what it answered, and where the time went.
 
 **Live:** https://thiraphat-ps-dev.github.io/session-timeline/
 
@@ -8,7 +8,8 @@ Drop a Claude Code transcript and see where the session spent its time: the mode
 
 - **Timeline** — one lane per activity (Model, Read, Edit, Shell, Web, Agents, Other) with every tool call as a bar, your prompts as dots on the top lane, and waits shaded. Hover a bar for the tool, what it was called with, how long it took and whether it failed.
 - **Collapsed waits** — a pause longer than two minutes is squeezed to a fixed width and labelled with its length, so an overnight gap does not flatten the rest. Turn it off to see true proportions. Zoom up to 16× and scroll sideways for dense sessions.
-- **Conversation** — every prompt you sent, with how long it took, how many tool calls it set off and a bar of where that time went. Click one to outline it on the timeline; the prompt dots on the timeline are numbered to match.
+- **What happened** — the session told as a story, one prompt at a time. Each prompt shows how long it took and a one-line summary ("changed 2 files · ran 5 commands · 1 failed"). Open it to see what Claude did, step by step in plain words ("Read 4 files: …", "Ran `npm test` ✕ failed"), and the answer it gave. "Show on the timeline" outlines the prompt on the chart, and clicking a numbered dot on the chart opens the prompt.
+- **A one-paragraph summary** at the top: how long the session ran, how much of it Claude was working, prompts, tool calls, failures and files changed.
 - **Totals** — session length, active time, time waiting for you, prompts, tool calls and failures, output tokens.
 - **Tables** — time by activity, the tools that took the most time, and the longest individual calls. Everything in the chart is also in a table.
 

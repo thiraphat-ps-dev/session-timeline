@@ -122,17 +122,41 @@
   td.clip div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font: 12px var(--mono); }
   .muted { color: var(--text-secondary); }
   .hint { color: var(--text-secondary); font-size: 13px; }
-  #turns td { padding-top: 8px; padding-bottom: 8px; }
-  #turns tr.turn { cursor: pointer; }
-  #turns tr.turn:hover td, #turns tr.turn.on td { background: var(--idle); }
-  #turns td:first-child { padding-left: 6px; border-radius: 6px 0 0 6px; }
-  #turns td:last-child { border-radius: 0 6px 6px 0; padding-right: 6px; }
-  .turnNo { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
-  .ask { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-  .mix { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--grid); min-width: 60px; }
-  .mix i { display: block; height: 100%; }
-  .mixcell { width: 22%; min-width: 90px; }
-  td.mixcell { padding-top: 14px; }
+  .story { font-size: 17px; line-height: 1.6; max-width: 75ch; margin: 0 0 20px; }
+  .story b { font-weight: 650; }
+  .story .bad { color: var(--critical); }
+  h2.section { font-size: 18px; margin: 36px 0 12px; }
+  .turn { border-top: 1px solid var(--grid); }
+  .turn:first-child { border-top: 0; }
+  .turn > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 6px; border-radius: 8px; }
+  .turn > summary::-webkit-details-marker { display: none; }
+  .turn > summary:hover { background: var(--idle); }
+  .turn.on > summary { box-shadow: inset 3px 0 0 var(--text-primary); }
+  .tno { grid-row: span 2; color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: 13px; line-height: 1.2; padding-top: 3px; }
+  .tno::before { content: "▸"; display: inline-block; width: 12px; transition: transform .15s; }
+  .turn[open] .tno::before { transform: rotate(90deg); }
+  .tno small { display: block; font-size: 11px; padding-left: 12px; }
+  .ask { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .turn[open] .ask { -webkit-line-clamp: unset; display: block; white-space: pre-wrap; }
+  .took { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .did { grid-column: 2 / 4; color: var(--text-secondary); font-size: 13px; }
+  .did .bad { color: var(--critical); }
+  .tbody { padding: 2px 6px 14px 52px; }
+  ol.steps { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; }
+  ol.steps li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; padding: 3px 0; align-items: baseline; }
+  ol.steps li .sw { margin-top: 2px; }
+  ol.steps li.say { color: var(--text-secondary); font-style: italic; }
+  ol.steps li.say::before { content: "“"; text-align: center; font-style: normal; }
+  ol.steps .what { overflow-wrap: anywhere; }
+  ol.steps code { font-size: 12.5px; }
+  ol.steps .t { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  ol.steps .bad { color: var(--critical); font-style: normal; }
+  .reply { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--idle); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reply b { display: block; font-size: 12px; color: var(--text-secondary); font-weight: 600; margin-bottom: 2px; }
+  .reply .txt { max-height: 9.5em; overflow: hidden; }
+  .reply.full .txt { max-height: none; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--s-model); font: 13px var(--sans); cursor: pointer; }
+  .tacts { margin-top: 8px; display: flex; gap: 14px; }
   .more { margin-top: 10px; }
   /* opened from the Claude Code plugin: the transcript is built in */
   .embedded .lede, .embedded .note, .embedded .drop > p { display: none; }
@@ -140,7 +164,7 @@
   .embedded .drop .row { justify-content: flex-start; }
   .embedded #status { margin: 0; }
   .embedded .drop { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
-  @media (max-width: 600px) { .chart { grid-template-columns: 70px minmax(0, 1fr); } .mixcell { display: none; } }
+  @media (max-width: 600px) { .chart { grid-template-columns: 70px minmax(0, 1fr); } .tbody { padding-left: 6px; } .turn > summary { grid-template-columns: 48px minmax(0, 1fr); } .took { grid-column: 2; text-align: left; } }
 </style>
 </head>
 <body>
@@ -161,6 +185,15 @@
 
   <section id="report" hidden>
     <div class="head"><h2 id="title"></h2><p id="sub"></p></div>
+    <p class="story" id="story"></p>
+
+    <div class="card">
+      <div class="row controls"><h2 style="margin:0">What happened</h2><div class="row"><span class="hint">Click a prompt to see what Claude did and what it answered.</span><button type="button" id="expandAll">Expand all</button></div></div>
+      <div id="turns"></div>
+      <button type="button" class="more" id="moreTurns" hidden></button>
+    </div>
+
+    <h2 class="section">Details</h2>
     <div class="tiles" id="tiles"></div>
 
     <div class="card">
@@ -179,12 +212,6 @@
       </div>
     </div>
 
-    <div class="card">
-      <div class="row controls"><h2 style="margin:0">Conversation</h2><span class="hint">Each prompt you sent and what it set off. Click one to find it on the timeline.</span></div>
-      <table id="turns"></table>
-      <button type="button" class="more" id="moreTurns" hidden></button>
-    </div>
-
     <div class="two">
       <div class="card"><h2>Time by activity</h2><table id="byCat"></table></div>
       <div class="card"><h2>Tools</h2><table id="byTool"></table></div>
@@ -200,13 +227,13 @@
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
   const CATS = [
-    { id: 'model', label: 'Model' },
+    { id: 'model', label: 'Claude' },
     { id: 'read', label: 'Read' },
     { id: 'edit', label: 'Edit' },
     { id: 'shell', label: 'Shell' },
     { id: 'web', label: 'Web' },
     { id: 'agent', label: 'Agents' },
-    { id: 'other', label: 'Other' }
+    { id: 'other', label: 'Other tools' }
   ];
   const LABEL = Object.fromEntries(CATS.map((c) => [c.id, c.label]));
   const TOOL_CAT = {
@@ -241,7 +268,7 @@
 
   // ---------- parsing ----------
   function newState() {
-    return { events: [], pending: new Map(), spans: [], prompts: [], tokens: new Map(), title: '', lines: 0, bad: 0, open: 0 };
+    return { events: [], pending: new Map(), spans: [], prompts: [], steps: [], tokens: new Map(), title: '', lines: 0, bad: 0, open: 0 };
   }
   function summarize(input) {
     if (!input || typeof input !== 'object') return '';
@@ -249,6 +276,13 @@
       if (typeof input[k] === 'string' && input[k]) return short(input[k], 140);
     }
     return '';
+  }
+  // the few input fields a step description needs
+  const KEEP = ['file_path', 'notebook_path', 'path', 'command', 'description', 'pattern', 'url', 'query', 'skill', 'subagent_type'];
+  function pick(input) {
+    const out = {};
+    if (input && typeof input === 'object') for (const k of KEEP) if (typeof input[k] === 'string' && input[k]) out[k] = input[k].slice(0, 400);
+    return out;
   }
   function ingest(st, o) {
     if (!o || typeof o !== 'object') return;
@@ -267,7 +301,13 @@
         st.tokens.set(msg.id, Math.max(st.tokens.get(msg.id) || 0, msg.usage.output_tokens));
       }
       if (Array.isArray(content)) for (const b of content) {
-        if (b && b.type === 'tool_use' && b.id) st.pending.set(b.id, { name: String(b.name || 'tool'), t0: t, info: summarize(b.input) });
+        if (b && b.type === 'tool_use' && b.id) {
+          const step = { kind: 'tool', t, t1: t, name: String(b.name || 'tool'), input: pick(b.input), error: false };
+          if (!o.isSidechain) st.steps.push(step);
+          st.pending.set(b.id, { name: step.name, t0: t, info: summarize(b.input), step });
+        } else if (b && b.type === 'text' && typeof b.text === 'string' && b.text.trim() && !o.isSidechain) {
+          st.steps.push({ kind: 'say', t, text: b.text.trim().slice(0, 4000) });
+        }
       }
     } else {
       let text = '';
@@ -278,13 +318,20 @@
           const p = st.pending.get(b.tool_use_id);
           if (p) {
             st.pending.delete(b.tool_use_id);
+            p.step.t1 = Math.max(t, p.t0); p.step.error = !!b.is_error;
             st.spans.push({ cat: catOf(p.name), name: p.name, t0: p.t0, t1: Math.max(t, p.t0), info: p.info, error: !!b.is_error });
           }
         } else if (b.type === 'text' && typeof b.text === 'string') text += b.text;
       }
       text = text.trim();
+      // a slash command the user typed arrives wrapped in tags: keep it as "/name args"
+      const cmd = /<command-name>\s*(\/?[^<\s]+)\s*<\/command-name>/.exec(text);
+      if (cmd && !o.isMeta && !o.isSidechain && !/<local-command-stdout>/.test(text)) {
+        const args = (/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1] || '';
+        text = (cmd[1][0] === '/' ? cmd[1] : '/' + cmd[1]) + (args.trim() ? ' ' + args.trim() : '');
+      }
       // prompts typed by a person; harness-injected turns start with a tag
-      if (text && !o.isMeta && !o.isSidechain && text[0] !== '<') { isPrompt = true; st.prompts.push({ t, text: short(text, 240) }); }
+      if (text && !o.isMeta && !o.isSidechain && text[0] !== '<') { isPrompt = true; st.prompts.push({ t, text: short(text, 240), full: text.slice(0, 4000) }); }
     }
     st.events.push({ t, prompt: isPrompt });
   }
@@ -376,11 +423,13 @@
       const ms = {};
       for (const c of CATS) if (c.id !== 'model') ms[c.id] = total(union(mine.filter((sp) => sp.cat === c.id)));
       ms.model = Math.max(0, (end - p.t) - total(union(mine)));
-      return { i, t0: p.t, t1: end, text: p.text, calls: mine.length, errors: mine.filter((sp) => sp.error).length, ms };
+      const steps = st.steps.filter((x) => x.t >= p.t && x.t < next).sort((a, b) => a.t - b.t);
+      return { i, t0: p.t, t1: end, text: p.full || p.text, calls: mine.length, errors: mine.filter((sp) => sp.error).length, ms, steps };
     });
+    const changed = new Set(st.steps.filter((x) => x.kind === 'tool' && EDITS.has(x.name)).map((x) => x.input.file_path || x.input.notebook_path).filter(Boolean));
     const firstAsk = st.prompts[0] ? short(st.prompts[0].text, 90) : '';
     return {
-      name: st.customTitle || st.title || firstAsk || name, file: name, turns, t0, t1, marks, spans, idleU, prompts: st.prompts, byCat,
+      name: st.customTitle || st.title || firstAsk || name, file: name, turns, changed: changed.size, t0, t1, marks, spans, idleU, prompts: st.prompts, byCat,
       tools: [...tools.values()].sort((a, b) => b.ms - a.ms),
       wall: t1 - t0, idleMs, active: t1 - t0 - idleMs,
       tokens: [...st.tokens.values()].reduce((a, b) => a + b, 0),
@@ -538,55 +587,202 @@
     return f;
   };
 
-  const TURNS_SHOWN = 12;
-  function renderTurns(all) {
-    const s = session, table = $('turns');
-    table.textContent = '';
-    table.appendChild(row(['#', 'You asked', { text: 'Where the time went', cls: 'mixcell' }, { text: 'Took', cls: 'n' }, { text: 'Tools', cls: 'n' }], 'th'));
-    const list = all ? s.turns : s.turns.slice(0, TURNS_SHOWN);
-    for (const t of list) {
-      const ask = h('div', 'ask', t.text);
-      ask.title = t.text;
-      const mix = h('div', 'mix');
-      const parts = [];
-      for (const c of CATS) {
-        const ms = t.ms[c.id];
-        if (!ms) continue;
-        const seg = h('i');
-        seg.style.cssText = `background:var(--s-${c.id});flex:${ms} 0 0`;
-        mix.appendChild(seg);
-        parts.push(`${c.label} ${dur(ms)}`);
-      }
-      mix.title = parts.join(' · ');
-      const no = h('div', 'turnNo', String(t.i + 1));
-      no.appendChild(h('div', '', clock(t.t0)));
-      const tr = row([{ node: no }, { node: ask }, { node: mix, cls: 'mixcell' }, { text: dur(t.t1 - t.t0), cls: 'n' }, { text: t.calls ? num(t.calls) + (t.errors ? ` · ${t.errors} failed` : '') : '—', cls: 'n' }]);
-      tr.className = 'turn' + (s.focus === t.i ? ' on' : '');
-      tr.tabIndex = 0;
-      tr.dataset.turn = t.i;
-      table.appendChild(tr);
+  // ---------- the story of each turn ----------
+  const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+  const base = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
+  const host = (u) => { try { return new URL(u).host; } catch (e) { return short(u, 60); } };
+  const firstLine = (c) => short(String(c || '').split('\n')[0], 90);
+  // { verb, obj, many(n), code }: how one tool call reads in a sentence
+  function describe(step) {
+    const x = step.input, n = step.name, tn = toolName(n);
+    const files = (verb) => ({ verb, obj: base(x.file_path || x.notebook_path || x.path || ''), many: (k) => `${verb} ${k} files` });
+    switch (n) {
+      case 'Read': case 'NotebookRead': return files('Read');
+      case 'Edit': case 'MultiEdit': case 'NotebookEdit': return files('Edited');
+      case 'Write': return files('Wrote');
+      case 'Grep': return { verb: 'Searched the code for', obj: x.pattern || '', code: true, many: (k) => `Searched the code ${k} times` };
+      case 'Glob': case 'LS': return { verb: 'Listed files', obj: x.pattern || x.path || '', code: true, many: (k) => `Listed files ${k} times` };
+      case 'Bash': return x.description
+        ? { verb: '', obj: x.description.charAt(0).toUpperCase() + x.description.slice(1), title: x.command, many: (k) => `Ran ${k} commands` }
+        : { verb: 'Ran', obj: firstLine(x.command), title: x.command, code: true, many: (k) => `Ran ${k} commands` };
+      case 'WebFetch': return { verb: 'Read the page', obj: host(x.url || ''), many: (k) => `Read ${k} web pages` };
+      case 'WebSearch': return { verb: 'Searched the web for', obj: x.query || '', many: (k) => `Searched the web ${k} times` };
+      case 'Task': case 'Agent': return { verb: 'Started an agent:', obj: x.description || '', many: (k) => `Started ${k} agents` };
+      case 'Skill': return { verb: 'Used the skill', obj: x.skill || '', code: true, many: (k) => `Used ${k} skills` };
+      case 'TodoWrite': return { verb: 'Updated its task list', obj: '', many: (k) => `Updated its task list ${k} times` };
+      case 'AskUserQuestion': return { verb: 'Asked you a question', obj: '', many: (k) => `Asked you ${k} questions` };
     }
-    if (!s.turns.length) table.appendChild(row(['No prompts in this session.']));
+    if (tn.tool === 'update_plan') return { verb: 'Updated its task list', obj: '', many: (k) => `Updated its task list ${k} times` };
+    if (/browser|chrome|playwright|puppeteer/i.test(n)) return { verb: 'Used the browser', obj: x.url ? host(x.url) : '', many: (k) => `Used the browser ${k} times` };
+    const label = tn.tool + (tn.from ? ` (${tn.from})` : '');
+    return { verb: 'Used', obj: label, code: true, sameObj: true, many: (k) => `Used ${label} ${k} times` };
+  }
+  // Consecutive calls of the same kind become one line: "Read 4 files: a.ts, b.ts, c.ts …"
+  const BOOKKEEPING = (n) => n === 'TodoWrite' || toolName(n).tool === 'update_plan';
+  function groupSteps(steps) {
+    const out = [];
+    for (const st of steps) {
+      if (st.kind === 'tool' && BOOKKEEPING(st.name)) continue;
+      if (st.kind === 'say') { out.push({ say: st.text, t: st.t }); continue; }
+      const d = describe(st);
+      const last = out[out.length - 1];
+      const key = d.many(2) + (d.sameObj ? d.obj : '');
+      if (last && !last.say && last.key === key) { last.items.push(st); last.objs.push(d.obj); continue; }
+      out.push({ key, d, items: [st], objs: [d.obj], cat: catOf(st.name) });
+    }
+    return out;
+  }
+  function stepLine(g) {
+    const li = h('li');
+    if (g.say) { li.className = 'say'; li.append(h('span', 'what', short(clean(g.say), 220)), h('span')); return li; }
+    const sw = h('i', 'sw');
+    sw.style.background = `var(--s-${g.cat})`;
+    const what = h('span', 'what');
+    const n = g.items.length, objs = [...new Set(g.objs.filter(Boolean))];
+    if (n === 1) {
+      if (g.d.verb) what.append(g.d.verb + (g.d.obj ? ' ' : ''));
+      if (g.d.obj) { const o = h(g.d.code ? 'code' : 'span', '', g.d.obj); if (g.d.title) o.title = g.d.title; what.appendChild(o); }
+    } else {
+      what.append(g.d.many(n) + (objs.length && !g.d.sameObj ? ': ' : ''));
+      if (!g.d.sameObj) objs.slice(0, 3).forEach((o, i) => { if (i) what.append(', '); what.appendChild(h(g.d.code ? 'code' : 'span', '', short(o, 60))); });
+      if (!g.d.sameObj && objs.length > 3) what.append(` and ${objs.length - 3} more`);
+    }
+    const failed = g.items.filter((x) => x.error).length;
+    if (failed) what.appendChild(h('span', 'bad', n === 1 ? ' ✕ failed' : ` ✕ ${failed} failed`));
+    const ms = g.items.reduce((a, x) => a + (x.t1 - x.t), 0);
+    li.append(sw, what, h('span', 't', ms >= 1000 ? dur(ms) : ''));
+    return li;
+  }
+  // "Changed 2 files · ran 5 commands, 1 failed · used the browser 3 times"
+  function didLine(t) {
+    const tools = t.steps.filter((x) => x.kind === 'tool' && !BOOKKEEPING(x.name));
+    if (!tools.length) return document.createTextNode('Answered without using tools');
+    const edited = new Set(tools.filter((x) => EDITS.has(x.name)).map((x) => x.input.file_path || x.input.notebook_path).filter(Boolean)).size;
+    const count = (f) => tools.filter(f).length;
+    const parts = [];
+    const pl = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    if (edited) parts.push('changed ' + pl(edited, 'file', 'files'));
+    const read = count((x) => ['Read', 'Grep', 'Glob', 'LS', 'NotebookRead'].includes(x.name));
+    if (read) parts.push('looked at code ' + pl(read, 'time', 'times'));
+    const cmds = count((x) => x.name === 'Bash');
+    if (cmds) parts.push('ran ' + pl(cmds, 'command', 'commands'));
+    const web = count((x) => catOf(x.name) === 'web');
+    if (web) parts.push('used the web or browser ' + pl(web, 'time', 'times'));
+    const agents = count((x) => catOf(x.name) === 'agent');
+    if (agents) parts.push('used ' + pl(agents, 'agent or skill', 'agents or skills'));
+    const rest = tools.length - (count((x) => EDITS.has(x.name)) + read + cmds + web + agents);
+    if (rest > 0) parts.push(pl(rest, 'other tool call', 'other tool calls'));
+    const f = document.createDocumentFragment();
+    const txt = parts.join(' · ');
+    f.append(txt.charAt(0).toUpperCase() + txt.slice(1));
+    const failed = tools.filter((x) => x.error).length;
+    if (failed) f.appendChild(h('span', 'bad', ` · ${failed} failed`));
+    return f;
+  }
+  const clean = (text) => text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '').replace(/`([^`\n]+)`/g, '$1');
+
+  const TURNS_SHOWN = 15;
+  function turnEl(t) {
+    const d = h('details', 'turn');
+    d.dataset.turn = t.i;
+    const sum = h('summary');
+    const no = h('span', 'tno', String(t.i + 1));
+    no.appendChild(h('small', '', clock(t.t0)));
+    sum.append(no, h('span', 'ask', t.text), h('span', 'took', dur(t.t1 - t.t0)));
+    const did = h('span', 'did');
+    did.appendChild(didLine(t));
+    sum.appendChild(did);
+    d.appendChild(sum);
+    d.addEventListener('toggle', () => { if (d.open && !d.querySelector('.tbody')) d.appendChild(turnBody(t)); });
+    return d;
+  }
+  function turnBody(t) {
+    const body = h('div', 'tbody');
+    const groups = groupSteps(t.steps);
+    // the last thing Claude said in the turn is its answer; earlier remarks stay in the step list
+    let reply = null;
+    for (let i = groups.length - 1; i >= 0; i--) { if (groups[i].say) { reply = groups.splice(i, 1)[0].say; break; } if (groups[i].items) break; }
+    if (!reply) { const last = [...groups].reverse().find((g) => g.say); if (last) { reply = last.say; groups.splice(groups.indexOf(last), 1); } }
+    if (groups.length) {
+      const ol = h('ol', 'steps');
+      const MAX = 40;
+      groups.slice(0, MAX).forEach((g) => ol.appendChild(stepLine(g)));
+      if (groups.length > MAX) {
+        const li = h('li');
+        const btn = h('button', 'linkish', `Show ${groups.length - MAX} more steps`);
+        btn.type = 'button';
+        btn.addEventListener('click', () => { li.remove(); groups.slice(MAX).forEach((g) => ol.appendChild(stepLine(g))); });
+        li.append(h('span'), btn);
+        ol.appendChild(li);
+      }
+      body.appendChild(ol);
+    }
+    if (reply) {
+      const r = h('div', 'reply');
+      r.append(h('b', '', 'Claude answered'), h('div', 'txt', clean(reply)));
+      body.appendChild(r);
+    }
+    const acts = h('div', 'tacts');
+    if (reply && reply.length > 420) {
+      const more = h('button', 'linkish', 'Show the full answer');
+      more.type = 'button';
+      more.addEventListener('click', () => { const r = body.querySelector('.reply'); r.classList.toggle('full'); more.textContent = r.classList.contains('full') ? 'Show less' : 'Show the full answer'; });
+      acts.appendChild(more);
+    }
+    const loc = h('button', 'linkish', 'Show on the timeline');
+    loc.type = 'button';
+    loc.addEventListener('click', () => focusTurn(t.i, true));
+    acts.appendChild(loc);
+    body.appendChild(acts);
+    return body;
+  }
+  function renderTurns(all) {
+    const s = session, box = $('turns');
+    box.textContent = '';
+    const list = all ? s.turns : s.turns.slice(0, TURNS_SHOWN);
+    for (const t of list) box.appendChild(turnEl(t));
+    if (!s.turns.length) box.appendChild(h('p', 'hint', 'No prompts in this session.'));
     const more = $('moreTurns');
     more.hidden = s.turns.length <= TURNS_SHOWN;
     more.textContent = all ? 'Show fewer' : `Show all ${s.turns.length} prompts`;
     more.dataset.all = all ? '1' : '';
   }
-  function focusTurn(i) {
+  // jump: from a turn to the timeline (toChart) or from a timeline dot to the turn
+  function focusTurn(i, toChart) {
     const s = session;
-    s.focus = s.focus === i ? null : i;
+    s.focus = i;
     drawTimeline();
-    renderTurns($('moreTurns').dataset.all === '1');
-    if (s.focus == null) return;
-    const t = s.turns[i], sc = $('scroll');
-    sc.scrollLeft = Math.max(0, s.X(t.t0) - 40);
-    sc.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.querySelectorAll('.turn.on').forEach((x) => x.classList.remove('on'));
+    if (toChart) {
+      const t = s.turns[i], sc = $('scroll');
+      sc.scrollLeft = Math.max(0, s.X(t.t0) - 40);
+      sc.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const d = document.querySelector(`.turn[data-turn="${i}"]`);
+      if (d) d.classList.add('on');
+      return;
+    }
+    if (i >= TURNS_SHOWN && $('moreTurns').dataset.all !== '1') renderTurns(true);
+    const d = document.querySelector(`.turn[data-turn="${i}"]`);
+    if (!d) return;
+    d.classList.add('on');
+    d.open = true;
+    d.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function render() {
     const s = session;
     $('title').textContent = s.name;
     $('sub').textContent = `${day(s.t0)}, ${clock(s.t0)} to ${day(s.t1) === day(s.t0) ? '' : day(s.t1) + ', '}${clock(s.t1)} · ${s.file}`;
+
+    const story = $('story');
+    story.textContent = '';
+    const B = (x) => h('b', '', x);
+    story.append('This session ran for ', B(dur(s.wall)), '. Claude was working for ', B(dur(s.active)),
+      s.idleMs > 60e3 ? '; the rest was spent waiting for you. ' : '. ',
+      'You sent ', B(num(s.prompts.length) + (s.prompts.length === 1 ? ' prompt' : ' prompts')), ', and Claude made ', B(num(s.spans.length) + ' tool calls'));
+    if (s.errors) story.append(', ', h('b', 'bad', num(s.errors) + ' of which failed'));
+    story.append(s.changed ? '. ' : '.');
+    if (s.changed) story.append(B(s.changed + (s.changed === 1 ? ' file was' : ' files were')), ' changed.');
 
     const tiles = $('tiles');
     tiles.textContent = '';
@@ -603,6 +799,7 @@
     s.focus = null;
     drawTimeline();
     renderTurns(false);
+    $('expandAll').textContent = 'Expand all';
 
     const byCat = $('byCat');
     byCat.textContent = '';
@@ -648,7 +845,7 @@
       const key = h('i', 'key');
       key.style.background = `var(--s-${m.cat})`;
       const tn = toolName(m.name);
-      name.append(key, m.cat === 'model' ? 'Model thinking or writing' : `${tn.tool}${tn.from ? ' (' + tn.from + ')' : ''} · ${LABEL[m.cat]}`);
+      name.append(key, m.cat === 'model' ? 'Claude thinking or writing' : `${tn.tool}${tn.from ? ' (' + tn.from + ')' : ''} · ${LABEL[m.cat]}`);
       tip.append(b, name);
       if (m.info) tip.appendChild(h('span', '', m.info));
       tip.appendChild(h('span', '', `${clock(m.t0, true)} to ${clock(m.t1, true)}`));
@@ -673,7 +870,7 @@
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const iso = () => new Date(t).toISOString();
     const say = (text) => ingest(st, { type: 'user', timestamp: iso(), message: { content: text } });
-    const think = () => { t += 2000 + rnd() * 9000; ingest(st, { type: 'assistant', timestamp: iso(), message: { id: 'm' + n++, usage: { output_tokens: 120 + Math.floor(rnd() * 700) }, content: [{ type: 'text', text: '…' }] } }); };
+    const think = (text) => { t += 2000 + rnd() * 9000; ingest(st, { type: 'assistant', timestamp: iso(), message: { id: 'm' + n++, usage: { output_tokens: 120 + Math.floor(rnd() * 700) }, content: text ? [{ type: 'text', text }] : [] } }); };
     const tool = (name, input, ms, fail) => {
       const id = 't' + n++;
       t += 800 + rnd() * 3000;
@@ -687,21 +884,24 @@
 
     say('The cart total is off by one cent for some orders. Find out why and fix it.');
     think(); tool('Grep', { pattern: 'toFixed|Math.round' }, 400); tool('Read', { file_path: files[1] }, 150); tool('Read', { file_path: files[0] }, 150);
-    think(); tool('Bash', { command: 'npm test -- cart' }, 21000, true);
+    think('Each line item is rounded before the items are added up, so the cents can drift. Let me reproduce it in a test first.'); tool('Bash', { command: 'npm test -- cart' }, 21000, true);
     think(); tool('Edit', { file_path: files[1] }, 200); tool('Edit', { file_path: files[2] }, 200);
-    tool('Bash', { command: 'npm test -- cart' }, 19000); think();
+    tool('Bash', { command: 'npm test -- cart' }, 19000);
+    think('Fixed. useCart now adds the items up in whole cents and rounds once at the end, instead of rounding every line. I added a test with an order that used to come out one cent high, and the cart tests pass.');
     t += 6 * 60e3;
     say('Good. Are there other places that round money the same way?');
     think(); tool('Task', { description: 'Search the repo for money rounding' }, 95000);
     for (let i = 0; i < 4; i++) tool('Read', { file_path: f() }, 180);
     think(); tool('WebFetch', { url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat' }, 4200);
     think(); for (let i = 0; i < 3; i++) { tool('Edit', { file_path: f() }, 220); }
-    tool('Bash', { command: 'npm run lint && npm test' }, 48000); think();
+    tool('Bash', { command: 'npm run lint && npm test' }, 48000);
+    think('Yes: three more places rounded each item before adding them up. They now use the same helper as the cart. Lint and the full test suite pass.');
     t += 47 * 60e3;
     say('Please add a short note about this to the README.');
     think(); tool('Read', { file_path: 'README.md' }, 140); tool('Edit', { file_path: 'README.md' }, 210);
     tool('mcp__tracker__add_comment', { description: 'Link the fix on the ticket' }, 1600);
-    tool('Bash', { command: 'git diff --stat' }, 500); think();
+    tool('Bash', { command: 'git diff --stat' }, 500);
+    think('Added a short "Money and rounding" section to the README and linked the fix on the ticket.');
     return st;
   }
 
@@ -736,9 +936,13 @@
   $('collapse').addEventListener('change', () => session && drawTimeline());
   $('zoom').addEventListener('change', () => session && drawTimeline());
   // A page written by the Claude Code plugin carries its transcript inline.
-  $('turns').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-turn]'); if (tr) focusTurn(Number(tr.dataset.turn)); });
-  $('turns').addEventListener('keydown', (e) => { const tr = e.target.closest('tr[data-turn]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); focusTurn(Number(tr.dataset.turn)); } });
   $('moreTurns').addEventListener('click', (e) => renderTurns(e.target.dataset.all !== '1'));
+  $('expandAll').addEventListener('click', (e) => {
+    const open = e.target.textContent === 'Expand all';
+    if (open && $('moreTurns').dataset.all !== '1') renderTurns(true);
+    document.querySelectorAll('.turn').forEach((d) => { d.open = open; });
+    e.target.textContent = open ? 'Collapse all' : 'Expand all';
+  });
   $('svg').addEventListener('click', (e) => { const p = e.target.dataset && e.target.dataset.p; if (p != null) focusTurn(Number(p)); });
   const preload = document.getElementById('preload');
   if (preload) {
