@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Session Timeline — see where a Claude Code session spent its time</title>
+<meta name="description" content="Drop a Claude Code transcript (.jsonl) and see the session as a timeline: model time, tool calls by kind, and the time spent waiting for you. Runs entirely in your browser.">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e3e3e0;
+    --grid: #ededea;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --idle: #f0f0ee;
+    --critical: #dc3c3d;
+    --s-model: #257de0;
+    --s-read: #f47230;
+    --s-edit: #00b894;
+    --s-shell: #f2a600;
+    --s-web: #ee7fac;
+    --s-agent: #008a17;
+    --s-other: #6a4ce2;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #111111;
+      --surface-1: #191919;
+      --border: #303030;
+      --grid: #262626;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --idle: #222222;
+      --critical: #eb6263;
+      --s-model: #338ced;
+      --s-read: #e76624;
+      --s-edit: #00a888;
+      --s-shell: #d28e05;
+      --s-web: #e24d8b;
+      --s-agent: #0aac23;
+      --s-other: #9887ef;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--text-primary); font: 15px/1.5 var(--sans); }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .lede { color: var(--text-secondary); margin: 0 0 20px; max-width: 68ch; }
+  code { font: 0.92em var(--mono); }
+  button, select {
+    font: 600 14px var(--sans); color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  }
+  select { font-weight: 400; padding: 6px 8px; }
+  button:hover { border-color: var(--text-secondary); }
+  button.primary { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+  :focus-visible { outline: 2px solid var(--s-model); outline-offset: 2px; }
+
+  .drop {
+    border: 1.5px dashed var(--border); border-radius: 12px; background: var(--surface-1);
+    padding: 28px 20px; text-align: center;
+  }
+  .drop.drag { border-color: var(--s-model); }
+  .drop p { margin: 0 0 14px; color: var(--text-secondary); }
+  .drop .row { justify-content: center; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  #status { min-height: 1.5em; margin: 12px 0 0; color: var(--text-secondary); }
+  #status.error { color: var(--critical); }
+  .note { color: var(--text-secondary); font-size: 13px; margin: 14px 0 0; }
+
+  #report[hidden] { display: none; }
+  .head { margin: 32px 0 16px; }
+  .head h2 { font-size: 20px; margin: 0 0 2px; overflow-wrap: anywhere; }
+  .head p { margin: 0; color: var(--text-secondary); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; }
+  .tile { padding: 14px 16px; }
+  .tile .v { font-size: 24px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .tile .k { color: var(--text-secondary); font-size: 13px; }
+  .tile .s { color: var(--text-secondary); font-size: 12px; }
+  .card { padding: 16px; margin-bottom: 16px; }
+  .controls { justify-content: space-between; margin-bottom: 12px; }
+  .controls label { color: var(--text-secondary); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
+
+  .chart { display: grid; grid-template-columns: 92px minmax(0, 1fr); }
+  .lanes div { height: 28px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .lanes i, .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
+  .scroll { overflow-x: auto; overflow-y: hidden; position: relative; }
+  svg { display: block; }
+  svg text { font: 11px var(--sans); fill: var(--text-secondary); }
+  .mark { cursor: default; }
+  .mark:hover, .mark.hot { filter: brightness(1.18); stroke: var(--text-primary); stroke-width: 1; }
+  #tip {
+    position: fixed; z-index: 10; pointer-events: none; max-width: 340px;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.18);
+  }
+  #tip[hidden] { display: none; }
+  #tip b { display: block; font-variant-numeric: tabular-nums; }
+  #tip span { display: block; color: var(--text-secondary); overflow-wrap: anywhere; }
+  #tip .key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  #tip .fail { color: var(--critical); }
+
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .two .card { margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 13px; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 0; padding-left: 8px; }
+  tr:last-child td { border-bottom: 0; }
+  td .bar { height: 6px; border-radius: 3px; margin-top: 5px; min-width: 2px; }
+  td.clip { max-width: 0; width: 60%; }
+  td.clip div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font: 12px var(--mono); }
+  @media (max-width: 600px) { .chart { grid-template-columns: 70px minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session Timeline</h1>
+  <p class="lede">Drop a Claude Code transcript and see where the session spent its time: the model working, each kind of tool call, and the stretches where it was waiting for you.</p>
+
+  <div class="drop" id="drop">
+    <p>Drop a <code>.jsonl</code> transcript here. They live in <code>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>.</p>
+    <div class="row">
+      <button class="primary" id="open" type="button">Choose file…</button>
+      <button id="sample" type="button">Load a sample session</button>
+      <input type="file" id="file" accept=".jsonl,.json,.txt" hidden>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+  </div>
+  <p class="note">The file is read in this tab and goes nowhere: the page's Content-Security-Policy blocks every network request, and nothing is stored. The transcript format is not a documented API, so a future Claude Code release may change it.</p>
+
+  <section id="report" hidden>
+    <div class="head"><h2 id="title"></h2><p id="sub"></p></div>
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card">
+      <div class="row controls">
+        <h2 style="margin:0">Timeline</h2>
+        <div class="row">
+          <label><input type="checkbox" id="collapse" checked> Collapse waits over 2 min</label>
+          <label>Zoom
+            <select id="zoom"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select>
+          </label>
+        </div>
+      </div>
+      <div class="chart">
+        <div class="lanes" id="lanes"></div>
+        <div class="scroll" id="scroll"><svg id="svg" role="img" aria-label="Timeline of the session by activity. The tables below list the same data."></svg></div>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="card"><h2>Time by activity</h2><table id="byCat"></table></div>
+      <div class="card"><h2>Tools</h2><table id="byTool"></table></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Longest tool calls</h2><table id="longest"></table></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const CATS = [
+    { id: 'model', label: 'Model' },
+    { id: 'read', label: 'Read' },
+    { id: 'edit', label: 'Edit' },
+    { id: 'shell', label: 'Shell' },
+    { id: 'web', label: 'Web' },
+    { id: 'agent', label: 'Agents' },
+    { id: 'other', label: 'Other' }
+  ];
+  const LABEL = Object.fromEntries(CATS.map((c) => [c.id, c.label]));
+  const TOOL_CAT = {
+    Read: 'read', Grep: 'read', Glob: 'read', LS: 'read', NotebookRead: 'read', ToolSearch: 'read',
+    Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit',
+    Bash: 'shell', BashOutput: 'shell', KillShell: 'shell', KillBash: 'shell',
+    WebFetch: 'web', WebSearch: 'web',
+    Task: 'agent', Agent: 'agent', Skill: 'agent', Workflow: 'agent', SendMessage: 'agent'
+  };
+  const catOf = (name) => TOOL_CAT[name] || (/browser|chrome|playwright|puppeteer/i.test(name) ? 'web' : 'other');
+  const COLLAPSE_MS = 2 * 60e3, AWAY_MS = 10 * 60e3, GAP_W = 46;
+  const LANE_H = 28, BAR_H = 14, AXIS_H = 24, PAD_X = 8;
+
+  let session = null;
+
+  // ---------- formatting ----------
+  function dur(ms) {
+    if (ms < 1000) return Math.round(ms) + ' ms';
+    const s = ms / 1000;
+    if (s < 60) return (s < 10 ? s.toFixed(1) : Math.round(s)) + ' s';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + 'm ' + String(Math.round(s % 60)).padStart(2, '0') + 's';
+    const h = Math.floor(m / 60);
+    if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+    return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+  }
+  const p2 = (n) => String(n).padStart(2, '0');
+  const clock = (t, sec) => { const d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + (sec ? ':' + p2(d.getSeconds()) : ''); };
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  const num = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : n.toLocaleString();
+  const short = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+  // ---------- parsing ----------
+  function newState() {
+    return { events: [], pending: new Map(), spans: [], prompts: [], tokens: new Map(), title: '', lines: 0, bad: 0, open: 0 };
+  }
+  function summarize(input) {
+    if (!input || typeof input !== 'object') return '';
+    for (const k of ['file_path', 'path', 'notebook_path', 'command', 'pattern', 'url', 'query', 'description', 'skill', 'prompt']) {
+      if (typeof input[k] === 'string' && input[k]) return short(input[k], 140);
+    }
+    return '';
+  }
+  function ingest(st, o) {
+    if (!o || typeof o !== 'object') return;
+    if (o.type === 'ai-title' && typeof o.aiTitle === 'string') { st.title = o.aiTitle; return; }
+    if (o.type !== 'user' && o.type !== 'assistant') return;
+    const t = Date.parse(o.timestamp);
+    if (!Number.isFinite(t)) return;
+    const msg = o.message || {};
+    const content = msg.content;
+    let isPrompt = false;
+
+    if (o.type === 'assistant') {
+      if (msg.id && msg.usage && Number.isFinite(msg.usage.output_tokens)) {
+        st.tokens.set(msg.id, Math.max(st.tokens.get(msg.id) || 0, msg.usage.output_tokens));
+      }
+      if (Array.isArray(content)) for (const b of content) {
+        if (b && b.type === 'tool_use' && b.id) st.pending.set(b.id, { name: String(b.name || 'tool'), t0: t, info: summarize(b.input) });
+      }
+    } else {
+      let text = '';
+      if (typeof content === 'string') text = content;
+      else if (Array.isArray(content)) for (const b of content) {
+        if (!b) continue;
+        if (b.type === 'tool_result') {
+          const p = st.pending.get(b.tool_use_id);
+          if (p) {
+            st.pending.delete(b.tool_use_id);
+            st.spans.push({ cat: catOf(p.name), name: p.name, t0: p.t0, t1: Math.max(t, p.t0), info: p.info, error: !!b.is_error });
+          }
+        } else if (b.type === 'text' && typeof b.text === 'string') text += b.text;
+      }
+      text = text.trim();
+      // prompts typed by a person; harness-injected turns start with a tag
+      if (text && !o.isMeta && !o.isSidechain && text[0] !== '<') { isPrompt = true; st.prompts.push({ t, text: short(text, 240) }); }
+    }
+    st.events.push({ t, prompt: isPrompt });
+  }
+
+  async function readFile(file, onProgress) {
+    const st = newState();
+    const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '', read = 0;
+    const line = (s) => {
+      if (!s) return;
+      st.lines++;
+      // most lines are bookkeeping; only parse the ones that can matter
+      if (!s.includes('"type":"user"') && !s.includes('"type":"assistant"') && !s.includes('"type":"ai-title"')) return;
+      try { ingest(st, JSON.parse(s)); } catch (e) { st.bad++; }
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      read += value.length;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); }
+      onProgress(Math.min(1, read / Math.max(1, file.size)));
+    }
+    line(buf);
+    return st;
+  }
+
+  // ---------- analysis ----------
+  function union(spans) {
+    const out = [];
+    for (const s of [...spans].sort((a, b) => a.t0 - b.t0)) {
+      const last = out[out.length - 1];
+      if (last && s.t0 <= last[1]) last[1] = Math.max(last[1], s.t1); else out.push([s.t0, s.t1]);
+    }
+    return out;
+  }
+  const total = (u) => u.reduce((n, [a, b]) => n + (b - a), 0);
+
+  function analyze(st, name) {
+    const ev = st.events.sort((a, b) => a.t - b.t);
+    if (ev.length < 2) throw new Error('No conversation found in this file. Is it a Claude Code transcript?');
+    const t0 = ev[0].t, t1 = ev[ev.length - 1].t;
+    if (t1 <= t0) throw new Error('This transcript has no measurable duration.');
+    const spans = st.spans.filter((s) => s.t1 >= s.t0).sort((a, b) => a.t0 - b.t0);
+    const toolU = union(spans);
+
+    // idle: the gap before each prompt, plus long silences with no tool running
+    const idle = [];
+    let ti = 0;
+    for (let i = 1; i < ev.length; i++) {
+      const a = ev[i - 1].t, b = ev[i].t;
+      if (b <= a) continue;
+      if (ev[i].prompt) { idle.push([a, b]); continue; }
+      if (b - a > AWAY_MS) {
+        while (ti < toolU.length && toolU[ti][1] <= a) ti++;
+        const covered = ti < toolU.length && toolU[ti][0] < b;
+        if (!covered) idle.push([a, b]);
+      }
+    }
+    const idleU = union(idle.map(([a, b]) => ({ t0: a, t1: b })));
+
+    // model: everything that is neither idle nor inside a tool call
+    const busy = union([...toolU, ...idleU].map(([a, b]) => ({ t0: a, t1: b })));
+    const model = [];
+    let cur = t0;
+    for (const [a, b] of busy) { if (a > cur) model.push({ cat: 'model', name: 'Model', t0: cur, t1: a, info: '' }); cur = Math.max(cur, b); }
+    if (t1 > cur) model.push({ cat: 'model', name: 'Model', t0: cur, t1, info: '' });
+
+    const marks = [...model, ...spans];
+    const byCat = CATS.map((c) => {
+      const mine = marks.filter((m) => m.cat === c.id);
+      return { ...c, count: mine.length, ms: total(union(mine)), errors: mine.filter((m) => m.error).length };
+    });
+    const tools = new Map();
+    for (const s of spans) {
+      const r = tools.get(s.name) || { name: s.name, cat: s.cat, count: 0, ms: 0, errors: 0 };
+      r.count++; r.ms += s.t1 - s.t0; if (s.error) r.errors++;
+      tools.set(s.name, r);
+    }
+    const idleMs = total(idleU);
+    return {
+      name: st.title || name, file: name, t0, t1, marks, spans, idleU, prompts: st.prompts, byCat,
+      tools: [...tools.values()].sort((a, b) => b.ms - a.ms),
+      wall: t1 - t0, idleMs, active: t1 - t0 - idleMs,
+      tokens: [...st.tokens.values()].reduce((a, b) => a + b, 0),
+      errors: spans.filter((s) => s.error).length, unfinished: st.pending.size, bad: st.bad
+    };
+  }
+
+  // ---------- time scale with collapsible waits ----------
+  function scale(s, width, collapse) {
+    const gaps = collapse ? s.idleU.filter(([a, b]) => b - a >= COLLAPSE_MS) : [];
+    const gapMs = total(gaps);
+    const pxPerMs = Math.max(0, width - gaps.length * GAP_W) / Math.max(1, s.wall - gapMs);
+    const parts = []; // { t0, t1, x0, x1, gap }
+    let t = s.t0, x = 0;
+    for (const [a, b] of gaps) {
+      if (a > t) { parts.push({ t0: t, t1: a, x0: x, x1: x + (a - t) * pxPerMs }); x += (a - t) * pxPerMs; }
+      parts.push({ t0: a, t1: b, x0: x, x1: x + GAP_W, gap: true }); x += GAP_W; t = b;
+    }
+    if (s.t1 > t) parts.push({ t0: t, t1: s.t1, x0: x, x1: x + (s.t1 - t) * pxPerMs });
+    let last = 0;
+    const X = (tt) => {
+      if (parts[last].t0 > tt) last = 0;
+      while (last < parts.length - 1 && parts[last].t1 < tt) last++;
+      const p = parts[last];
+      return p.x0 + (p.x1 - p.x0) * Math.min(1, Math.max(0, (tt - p.t0) / Math.max(1, p.t1 - p.t0)));
+    };
+    return { X, parts, pxPerMs };
+  }
+
+  // ---------- rendering ----------
+  const el = (tag, attrs, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const h = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  function drawTimeline() {
+    const s = session;
+    const lanes = [{ id: 'you', label: 'You' }, ...CATS.filter((c) => c.id === 'model' || s.byCat.find((b) => b.id === c.id).count)];
+    const lanesEl = $('lanes');
+    lanesEl.textContent = '';
+    for (const l of lanes) {
+      const d = h('div');
+      const sw = h('i');
+      sw.style.background = l.id === 'you' ? 'var(--text-primary)' : `var(--s-${l.id})`;
+      if (l.id === 'you') sw.style.borderRadius = '50%';
+      d.append(sw, l.label);
+      lanesEl.appendChild(d);
+    }
+    const laneY = Object.fromEntries(lanes.map((l, i) => [l.id, i * LANE_H]));
+    const plotH = lanes.length * LANE_H;
+    const width = Math.max(320, $('scroll').clientWidth) * Number($('zoom').value);
+    const inner = width - 2 * PAD_X; // room for the first and last prompt dots
+    const { X, parts, pxPerMs } = scale(s, inner, $('collapse').checked);
+    const root = $('svg');
+    root.textContent = '';
+    root.setAttribute('width', width);
+    root.setAttribute('height', plotH + AXIS_H);
+    const svg = el('g', { transform: `translate(${PAD_X},0)` });
+    root.appendChild(svg);
+
+    // idle bands and lane rules
+    for (const [a, b] of s.idleU) {
+      const x0 = X(a), x1 = X(b);
+      if (x1 - x0 >= 1) svg.appendChild(el('rect', { x: x0, y: 0, width: x1 - x0, height: plotH, fill: 'var(--idle)' }));
+    }
+    for (let i = 1; i <= lanes.length; i++) svg.appendChild(el('line', { x1: -PAD_X, x2: inner + PAD_X, y1: i * LANE_H, y2: i * LANE_H, stroke: 'var(--grid)' }));
+
+    // axis: clock times inside active parts, wait length under collapsed gaps
+    const steps = [1, 2, 5, 10, 15, 30, 60, 120, 240, 480, 1440].map((m) => m * 60e3);
+    const step = steps.find((st) => st * pxPerMs >= 80) || steps[steps.length - 1];
+    let lastLabel = -1e9;
+    parts.forEach((p, pi) => {
+      const gapNext = parts[pi + 1] && parts[pi + 1].gap;
+      if (p.gap) {
+        svg.appendChild(el('text', { x: (p.x0 + p.x1) / 2, y: plotH + 16, 'text-anchor': 'middle' }, dur(p.t1 - p.t0).replace(/ \d+s$/, '')));
+        lastLabel = p.x1 - 8;
+        return;
+      }
+      const ticks = [p.t0];
+      const off = new Date(p.t0).getTimezoneOffset() * 60e3;
+      for (let t = Math.ceil((p.t0 - off) / step) * step + off; t < p.t1; t += step) ticks.push(t);
+      for (const t of ticks) {
+        const x = X(t);
+        if (x - lastLabel < 46 || x > inner - 24 || (gapNext && x + 40 > p.x1)) continue;
+        svg.appendChild(el('line', { x1: x, x2: x, y1: plotH, y2: plotH + 4, stroke: 'var(--text-secondary)' }));
+        svg.appendChild(el('text', { x: x + 3, y: plotH + 16 }, clock(t)));
+        lastLabel = x;
+      }
+    });
+
+    // marks
+    const pad = (LANE_H - BAR_H) / 2;
+    s.marks.forEach((m, i) => {
+      const x0 = X(m.t0), w = Math.max(2, X(m.t1) - x0);
+      const y = laneY[m.cat] + pad;
+      svg.appendChild(el('rect', { class: 'mark', 'data-i': i, x: x0, y, width: w, height: BAR_H, rx: Math.min(3, w / 2), fill: `var(--s-${m.cat})` }));
+      if (m.error) svg.appendChild(el('circle', { cx: x0 + Math.min(w, 6) / 2, cy: y - 3, r: 2.5, fill: 'var(--critical)', 'pointer-events': 'none' }));
+    });
+    s.prompts.forEach((p, i) => {
+      const x = X(p.t);
+      svg.appendChild(el('line', { x1: x, x2: x, y1: LANE_H / 2, y2: plotH, stroke: 'var(--text-secondary)', 'stroke-dasharray': '2 3', 'pointer-events': 'none' }));
+      svg.appendChild(el('circle', { cx: x, cy: LANE_H / 2, r: 4.5, fill: 'var(--text-primary)', stroke: 'var(--surface-1)', 'stroke-width': 2, 'pointer-events': 'none' }));
+      svg.appendChild(el('circle', { class: 'hit', 'data-p': i, cx: x, cy: LANE_H / 2, r: 12, fill: 'transparent' }));
+    });
+  }
+
+  function tile(k, v, sub) {
+    const d = h('div', 'tile');
+    d.append(h('div', 'k', k), h('div', 'v', v));
+    if (sub) d.appendChild(h('div', 's', sub));
+    return d;
+  }
+  function row(cells, tag) {
+    const tr = document.createElement('tr');
+    for (const c of cells) {
+      const td = document.createElement(tag || 'td');
+      if (c && c.cls) td.className = c.cls;
+      const v = c && c.node ? c.node : c && c.text != null ? c.text : c;
+      if (v instanceof Node) td.appendChild(v); else td.textContent = v;
+      tr.appendChild(td);
+    }
+    return tr;
+  }
+  const keyed = (cat, text) => {
+    const f = document.createDocumentFragment();
+    const sw = h('i', 'sw');
+    sw.style.cssText = `background:var(--s-${cat});margin-right:8px`;
+    f.append(sw, text);
+    return f;
+  };
+
+  function render() {
+    const s = session;
+    $('title').textContent = s.name;
+    $('sub').textContent = `${day(s.t0)}, ${clock(s.t0)} to ${day(s.t1) === day(s.t0) ? '' : day(s.t1) + ', '}${clock(s.t1)} · ${s.file}`;
+
+    const tiles = $('tiles');
+    tiles.textContent = '';
+    tiles.append(
+      tile('Session length', dur(s.wall), 'first to last message'),
+      tile('Active time', dur(s.active), Math.round(s.active / Math.max(1, s.wall) * 100) + '% of the session'),
+      tile('Waiting for you', dur(s.idleMs), s.idleU.length + ' pause' + (s.idleU.length === 1 ? '' : 's')),
+      tile('Prompts', num(s.prompts.length)),
+      tile('Tool calls', num(s.spans.length), s.errors ? s.errors + ' failed' : 'none failed'),
+      tile('Output tokens', num(s.tokens))
+    );
+
+    $('report').hidden = false; // must be visible before measuring the chart width
+    drawTimeline();
+
+    const byCat = $('byCat');
+    byCat.textContent = '';
+    byCat.appendChild(row(['Activity', { text: 'Calls', cls: 'n' }, { text: 'Time', cls: 'n' }], 'th'));
+    const maxMs = Math.max(1, ...s.byCat.map((c) => c.ms));
+    for (const c of s.byCat.filter((c) => c.count)) {
+      const cell = document.createElement('div');
+      cell.appendChild(keyed(c.id, c.label));
+      const bar = h('div', 'bar');
+      bar.style.cssText = `background:var(--s-${c.id});width:${Math.max(1, c.ms / maxMs * 100)}%`;
+      cell.appendChild(bar);
+      byCat.appendChild(row([{ node: cell }, { text: c.id === 'model' ? '—' : num(c.count), cls: 'n' }, { text: dur(c.ms), cls: 'n' }]));
+    }
+
+    const byTool = $('byTool');
+    byTool.textContent = '';
+    byTool.appendChild(row(['Tool', { text: 'Calls', cls: 'n' }, { text: 'Total', cls: 'n' }, { text: 'Avg', cls: 'n' }, { text: 'Failed', cls: 'n' }], 'th'));
+    for (const t of s.tools.slice(0, 12)) {
+      byTool.appendChild(row([{ node: keyed(t.cat, short(t.name, 36)) }, { text: num(t.count), cls: 'n' }, { text: dur(t.ms), cls: 'n' }, { text: dur(t.ms / t.count), cls: 'n' }, { text: t.errors || '—', cls: 'n' }]));
+    }
+    if (!s.tools.length) byTool.appendChild(row(['No tool calls in this session.']));
+
+    const longest = $('longest');
+    longest.textContent = '';
+    longest.appendChild(row(['Tool', 'What', { text: 'At', cls: 'n' }, { text: 'Took', cls: 'n' }], 'th'));
+    for (const m of [...s.spans].sort((a, b) => (b.t1 - b.t0) - (a.t1 - a.t0)).slice(0, 8)) {
+      const what = document.createElement('div');
+      what.textContent = m.info || '—';
+      what.title = m.info;
+      longest.appendChild(row([{ node: keyed(m.cat, short(m.name, 30)) }, { node: what, cls: 'clip' }, { text: clock(m.t0, true), cls: 'n' }, { text: dur(m.t1 - m.t0) + (m.error ? ' · failed' : ''), cls: 'n' }]));
+    }
+  }
+
+  // ---------- tooltip ----------
+  const tip = $('tip');
+  function showTip(e) {
+    const t = e.target;
+    tip.textContent = '';
+    if (t.dataset && t.dataset.i != null) {
+      const m = session.marks[t.dataset.i];
+      const b = h('b', '', dur(m.t1 - m.t0));
+      const name = h('span');
+      const key = h('i', 'key');
+      key.style.background = `var(--s-${m.cat})`;
+      name.append(key, m.cat === 'model' ? 'Model thinking or writing' : `${m.name} · ${LABEL[m.cat]}`);
+      tip.append(b, name);
+      if (m.info) tip.appendChild(h('span', '', m.info));
+      tip.appendChild(h('span', '', `${clock(m.t0, true)} to ${clock(m.t1, true)}`));
+      if (m.error) tip.appendChild(h('span', 'fail', '✕ Failed'));
+    } else if (t.dataset && t.dataset.p != null) {
+      const p = session.prompts[t.dataset.p];
+      tip.append(h('b', '', 'Prompt at ' + clock(p.t, true)), h('span', '', p.text));
+    } else { tip.hidden = true; return; }
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, e.clientX + 14)) + 'px';
+    tip.style.top = (e.clientY + 18 + r.height > innerHeight ? e.clientY - r.height - 12 : e.clientY + 18) + 'px';
+  }
+  $('svg').addEventListener('pointermove', showTip);
+  $('svg').addEventListener('pointerleave', () => { tip.hidden = true; });
+  $('scroll').addEventListener('scroll', () => { tip.hidden = true; });
+
+  // ---------- sample ----------
+  function sample() {
+    const st = newState();
+    let seed = 7, t = new Date(2026, 0, 14, 9, 30, 0).getTime(), n = 0;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const iso = () => new Date(t).toISOString();
+    const say = (text) => ingest(st, { type: 'user', timestamp: iso(), message: { content: text } });
+    const think = () => { t += 2000 + rnd() * 9000; ingest(st, { type: 'assistant', timestamp: iso(), message: { id: 'm' + n++, usage: { output_tokens: 120 + Math.floor(rnd() * 700) }, content: [{ type: 'text', text: '…' }] } }); };
+    const tool = (name, input, ms, fail) => {
+      const id = 't' + n++;
+      t += 800 + rnd() * 3000;
+      ingest(st, { type: 'assistant', timestamp: iso(), message: { id: 'm' + n++, usage: { output_tokens: 60 + Math.floor(rnd() * 300) }, content: [{ type: 'tool_use', id, name, input }] } });
+      t += ms * (0.6 + rnd() * 0.8);
+      ingest(st, { type: 'user', timestamp: iso(), message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!fail, content: '' }] } });
+    };
+    const files = ['src/cart/CartSummary.tsx', 'src/cart/useCart.ts', 'src/cart/cart.test.ts', 'src/api/orders.ts', 'README.md'];
+    const f = () => files[Math.floor(rnd() * files.length)];
+    ingest(st, { type: 'ai-title', aiTitle: 'Sample: fix the cart total rounding bug' });
+
+    say('The cart total is off by one cent for some orders. Find out why and fix it.');
+    think(); tool('Grep', { pattern: 'toFixed|Math.round' }, 400); tool('Read', { file_path: files[1] }, 150); tool('Read', { file_path: files[0] }, 150);
+    think(); tool('Bash', { command: 'npm test -- cart' }, 21000, true);
+    think(); tool('Edit', { file_path: files[1] }, 200); tool('Edit', { file_path: files[2] }, 200);
+    tool('Bash', { command: 'npm test -- cart' }, 19000); think();
+    t += 6 * 60e3;
+    say('Good. Are there other places that round money the same way?');
+    think(); tool('Task', { description: 'Search the repo for money rounding' }, 95000);
+    for (let i = 0; i < 4; i++) tool('Read', { file_path: f() }, 180);
+    think(); tool('WebFetch', { url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat' }, 4200);
+    think(); for (let i = 0; i < 3; i++) { tool('Edit', { file_path: f() }, 220); }
+    tool('Bash', { command: 'npm run lint && npm test' }, 48000); think();
+    t += 47 * 60e3;
+    say('Please add a short note about this to the README.');
+    think(); tool('Read', { file_path: 'README.md' }, 140); tool('Edit', { file_path: 'README.md' }, 210);
+    tool('mcp__tracker__add_comment', { description: 'Link the fix on the ticket' }, 1600);
+    tool('Bash', { command: 'git diff --stat' }, 500); think();
+    return st;
+  }
+
+  // ---------- wiring ----------
+  function setStatus(msg, error) { $('status').textContent = msg; $('status').classList.toggle('error', !!error); }
+  function show(st, name) {
+    try {
+      session = analyze(st, name);
+    } catch (e) { setStatus(e.message, true); $('report').hidden = true; return; }
+    render();
+    const extra = [];
+    if (session.unfinished) extra.push(`${session.unfinished} tool call${session.unfinished > 1 ? 's' : ''} had no result and ${session.unfinished > 1 ? 'are' : 'is'} left out`);
+    if (session.bad) extra.push(`${session.bad} unreadable line${session.bad > 1 ? 's' : ''} skipped`);
+    setStatus((st.lines ? `Read ${num(st.lines)} lines.` : 'Sample session loaded.') + (extra.length ? ' ' + extra.join('; ') + '.' : ''));
+    $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  async function load(file) {
+    if (!file) return;
+    setStatus('Reading…');
+    try {
+      const st = await readFile(file, (p) => setStatus(`Reading… ${Math.round(p * 100)}%`));
+      show(st, file.name);
+    } catch (e) { setStatus('Could not read that file.', true); }
+  }
+  $('open').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', (e) => { load(e.target.files[0]); e.target.value = ''; });
+  $('sample').addEventListener('click', () => show(sample(), 'sample.jsonl'));
+  const drop = $('drop');
+  addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('drag'); });
+  addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag'); load(e.dataTransfer && e.dataTransfer.files[0]); });
+  $('collapse').addEventListener('change', () => session && drawTimeline());
+  $('zoom').addEventListener('change', () => session && drawTimeline());
+  let rz;
+  addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => session && drawTimeline(), 150); });
+})();
+</script>
+</body>
+</html>
