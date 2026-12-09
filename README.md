@@ -2,6 +2,8 @@
 
 Drop a Claude Code transcript and see where the session spent its time: the model working, each kind of tool call, and the stretches where it was waiting for you.
 
+**Live:** https://thiraphat-ps-dev.github.io/session-timeline/
+
 ## What it shows
 
 - **Timeline** — one lane per activity (Model, Read, Edit, Shell, Web, Agents, Other) with every tool call as a bar, your prompts as dots on the top lane, and waits shaded. Hover a bar for the tool, what it was called with, how long it took and whether it failed.
@@ -39,7 +41,7 @@ Not affiliated with Anthropic.
 
 ## Usage
 
-Download `index.html` and open it — it has no dependencies and no build step.
+Open the live link above, or download `index.html` and open it directly — it has no dependencies and no build step.
 
 ## License
 
