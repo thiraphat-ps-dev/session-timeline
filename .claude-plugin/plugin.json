@@ -1,0 +1,10 @@
+{
+  "name": "session-timeline",
+  "version": "1.0.0",
+  "description": "Open the current Claude Code session as a timeline in your browser: model time, tool calls by kind, and the time spent waiting for you. Runs locally; nothing is uploaded.",
+  "author": { "name": "thiraphat-ps-dev", "url": "https://github.com/thiraphat-ps-dev" },
+  "homepage": "https://thiraphat-ps-dev.github.io/session-timeline/",
+  "repository": "https://github.com/thiraphat-ps-dev/session-timeline",
+  "license": "MIT",
+  "keywords": ["timeline", "transcript", "session", "visualization"]
+}

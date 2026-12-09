@@ -13,6 +13,31 @@ Drop a Claude Code transcript and see where the session spent its time: the mode
 
 There is a built-in sample session if you want to look before finding a file.
 
+## Claude Code plugin
+
+Open the session you are in as a timeline, without hunting for its file:
+
+```
+/plugin install session-timeline --marketplace thiraphat-ps-dev/session-timeline
+```
+
+On Claude Code before 2.1.275, add the marketplace first:
+
+```
+/plugin marketplace add thiraphat-ps-dev/session-timeline
+/plugin install session-timeline@session-timeline
+```
+
+Then run `/session-timeline:timeline` in any session. It writes a copy of this page with the current transcript built in and opens it in your default browser. To look at another session, pass its id or the path to its `.jsonl`:
+
+```
+/session-timeline:timeline 1a2b3c4d-5e6f-…
+```
+
+The page is written to your system's temp folder as `session-timeline/<session-id>.html`, readable only by you. It holds the whole transcript, so treat it like the transcript itself and do not share it. The plugin needs Node, which Claude Code already uses, and makes no network requests.
+
+You can also run the script directly: `node scripts/timeline.mjs [session id | file.jsonl] [--out page.html] [--no-open]`. With no argument it takes the newest transcript of the current directory's project.
+
 ## Where the files are
 
 Claude Code writes one `.jsonl` file per session to `~/.claude/projects/<project>/<session-id>.jsonl`.

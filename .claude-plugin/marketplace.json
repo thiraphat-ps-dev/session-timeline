@@ -1,0 +1,15 @@
+{
+  "name": "session-timeline",
+  "description": "Claude Code plugins by thiraphat-ps-dev: see a session as a timeline.",
+  "owner": {
+    "name": "thiraphat-ps-dev",
+    "url": "https://github.com/thiraphat-ps-dev"
+  },
+  "plugins": [
+    {
+      "name": "session-timeline",
+      "source": "./",
+      "description": "Open the current Claude Code session as a timeline in your browser."
+    }
+  ]
+}

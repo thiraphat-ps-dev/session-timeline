@@ -622,6 +622,12 @@
   addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag'); load(e.dataTransfer && e.dataTransfer.files[0]); });
   $('collapse').addEventListener('change', () => session && drawTimeline());
   $('zoom').addEventListener('change', () => session && drawTimeline());
+  // A page written by the Claude Code plugin carries its transcript inline.
+  const preload = document.getElementById('preload');
+  if (preload) {
+    try { const d = JSON.parse(preload.textContent); load(new File([d.text], d.name)); }
+    catch (e) { setStatus('The embedded transcript could not be read.', true); }
+  }
   let rz;
   addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => session && drawTimeline(), 150); });
 })();
